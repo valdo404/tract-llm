@@ -42,12 +42,15 @@ The server has no password: listen beyond `127.0.0.1` only on a network you trus
 ## How fast
 
 Qwen3-1.7B, weights in Q4_0, 4 threads of a shared Xeon at 2.3 GHz (AVX-512, VNNI, AMX), 320 tokens
-read and 32 written, two series run in turn with those of llama.cpp. Tokens per second:
+read and 32 written, 10 runs of each in turn. Tokens per second, median and (lowest to highest):
 
 | | read | write |
 |---|---|---|
-| llama.cpp | 193 to 232 | 21 to 26 |
-| tract-llm | 143 to 162 | 16 to 19 |
+| llama.cpp | 298 (245 to 303) | 33.5 (32.2 to 36.1) |
+| tract-llm | 345 (291 to 349) | 30.8 (29.9 to 31.8) |
+
+Ahead by 16 % to read a prompt, behind by 8 % to write. `tract-llm bench --profile` tells where the
+time goes. A model made to compute in 16 bits is computed in 32, see `Options::f32`.
 
 The machine is shared, and its speed changes from a minute to the next. Nothing was measured on ARM
 yet: its kernels are tested under emulation only.

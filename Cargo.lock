@@ -1871,7 +1871,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 [[package]]
 name = "tract-core"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=feat%2Fkv-cache-segments#4717bcf9d7f116111a03179b39addc2ec59f13ed"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
 dependencies = [
  "anyhow",
  "anymap3",
@@ -1900,7 +1900,7 @@ dependencies = [
 [[package]]
 name = "tract-data"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=feat%2Fkv-cache-segments#4717bcf9d7f116111a03179b39addc2ec59f13ed"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
 dependencies = [
  "anyhow",
  "downcast-rs",
@@ -1926,7 +1926,7 @@ dependencies = [
 [[package]]
 name = "tract-linalg"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=feat%2Fkv-cache-segments#4717bcf9d7f116111a03179b39addc2ec59f13ed"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
 dependencies = [
  "byteorder",
  "cc",
@@ -1971,7 +1971,7 @@ dependencies = [
 [[package]]
 name = "tract-nnef"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=feat%2Fkv-cache-segments#4717bcf9d7f116111a03179b39addc2ec59f13ed"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
 dependencies = [
  "byteorder",
  "erased-serde",
@@ -1990,7 +1990,7 @@ dependencies = [
 [[package]]
 name = "tract-transformers"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=feat%2Fkv-cache-segments#4717bcf9d7f116111a03179b39addc2ec59f13ed"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
 dependencies = [
  "float-ord",
  "rayon",

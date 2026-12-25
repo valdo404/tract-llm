@@ -22,6 +22,9 @@ pub struct Options {
     /// Multiply 4-bit weights in integers, by activations rounded to 8 bits, where the processor
     /// has the instructions: about twice as fast, and slightly less precise.
     pub int8: bool,
+    /// Compute in 32 bits what the model says to compute in 16. Processors with no arithmetic in 16
+    /// bits, most of those of PCs, spend more time converting than computing.
+    pub f32: bool,
     /// Tokens of a prompt that go through the model together.
     pub chunk: usize,
 }
@@ -29,7 +32,7 @@ pub struct Options {
 impl Default for Options {
     fn default() -> Self {
         let threads = std::thread::available_parallelism().map_or(1, |n| n.get());
-        Options { threads, int8: true, chunk: 512 }
+        Options { threads, int8: true, f32: true, chunk: 512 }
     }
 }
 
@@ -38,7 +41,8 @@ pub struct Model {
     pub(crate) plan: Arc<TypedRunnableModel>,
     pub(crate) executor: Executor,
     pub(crate) chunk: usize,
-    /// The type the model computes its keys and values in, by attention.
+    /// The type the model computes its keys and values in, by attention. Past prompts are kept in
+    /// it: rounding them further would change the answers.
     pub(crate) cache_types: Vec<DatumType>,
     token_type: DatumType,
     vocabulary: usize,
@@ -78,6 +82,12 @@ impl Model {
         let transform = get_transform("transformers_detect_all")?.context("No such transform")?;
         model.declutter()?;
         transform.transform(&mut model)?;
+        let halves = model.nodes().iter().flat_map(|n| &n.outputs);
+        let halves = halves.into_iter().any(|o| o.fact.datum_type == f16::datum_type());
+        if options.f32 && halves {
+            get_transform("f16_to_f32")?.context("No such transform")?.transform(&mut model)?;
+            model.declutter()?;
+        }
         ensure!(
             model.input_outlets()?.len() == 1,
             "Only the tokens may be left to give to the model once its caches are found: {:?}",
