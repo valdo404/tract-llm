@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>tract-llm</title>
+<style>
+  :root { color-scheme: light dark; --line: color-mix(in srgb, currentColor 18%, transparent); }
+  * { box-sizing: border-box; }
+  body { margin: 0; height: 100dvh; display: flex; flex-direction: column;
+         font: 16px/1.5 system-ui, sans-serif; }
+  #talk { flex: 1; overflow-y: auto; padding: 24px 16px; }
+  .turn { max-width: 720px; margin: 0 auto 20px; white-space: pre-wrap; overflow-wrap: anywhere; }
+  .user { padding: 10px 14px; border: 1px solid var(--line); border-radius: 10px; }
+  .note { font-size: 13px; opacity: .65; }
+  form { border-top: 1px solid var(--line); padding: 12px 16px; }
+  .bar { max-width: 720px; margin: 0 auto; display: flex; gap: 8px; align-items: end; }
+  textarea { flex: 1; min-width: 0; font: inherit; padding: 8px 10px; resize: none;
+             border: 1px solid var(--line); border-radius: 8px; background: transparent; color: inherit; }
+  button { font: inherit; padding: 8px 14px; border: 1px solid var(--line); border-radius: 8px;
+           background: transparent; color: inherit; cursor: pointer; }
+  label { max-width: 720px; margin: 8px auto 0; display: block; font-size: 14px; }
+</style>
+<div id="talk" aria-live="polite"></div>
+<form id="form">
+  <div class="bar">
+    <textarea id="text" rows="2" aria-label="Message" placeholder="Write a message" autofocus></textarea>
+    <button id="send">Send</button>
+    <button id="reset" type="button">New chat</button>
+  </div>
+  <label><input type="checkbox" id="think"> Reason before answering</label>
+</form>
+<script>
+const $ = id => document.getElementById(id);
+let messages = [], running = null;
+function add(kind, text) {
+  const turn = document.createElement("div");
+  turn.className = "turn " + kind;
+  turn.textContent = text;
+  $("talk").append(turn);
+  turn.scrollIntoView({ block: "end" });
+  return turn;
+}
+$("form").onsubmit = async event => {
+  event.preventDefault();
+  if (running) return running.abort();
+  const text = $("text").value.trim();
+  if (!text) return;
+  $("text").value = "";
+  add("user", text);
+  messages.push({ role: "user", content: text });
+  const turn = add("assistant", ""), sent = messages;
+  running = new AbortController();
+  $("send").textContent = "Stop";
+  let answer = "";
+  try {
+    const response = await fetch("/v1/chat/completions", {
+      method: "POST", signal: running.signal, headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ messages, stream: true, chat_template_kwargs: { enable_thinking: $("think").checked } }),
+    });
+    if (!response.ok) throw new Error((await response.json()).error.message);
+    const reader = response.body.pipeThrough(new TextDecoderStream()).getReader();
+    for (let rest = "", part; !(part = await reader.read()).done;) {
+      const lines = (rest + part.value).split("\n");
+      rest = lines.pop();
+      for (const line of lines) {
+        if (!line.startsWith("data: ") || line === "data: [DONE]") continue;
+        const data = JSON.parse(line.slice(6));
+        if (data.error) throw new Error(data.error.message);
+        answer += data.choices[0].delta.content || "";
+        turn.textContent = answer;
+        if (data.usage) {
+          const u = data.usage, read = u.prompt_tokens - u.prompt_tokens_details.cached_tokens;
+          add("note", `${read} tokens read of ${u.prompt_tokens} in ${(u.reading_ms / 1000).toFixed(1)} s, `
+            + `${u.completion_tokens} written, ${(u.completion_tokens * 1000 / Math.max(u.writing_ms, 1)).toFixed(1)}/s`);
+        }
+      }
+    }
+  } catch (error) {
+    if (error.name !== "AbortError") add("note", "Error: " + error.message);
+  }
+  if (sent === messages) messages.push({ role: "assistant", content: answer });
+  running = null;
+  $("send").textContent = "Send";
+};
+$("text").onkeydown = event => {
+  if (event.key === "Enter" && !event.shiftKey) { event.preventDefault(); $("form").requestSubmit(); }
+};
+$("reset").onclick = () => { if (running) running.abort(); messages = []; $("talk").replaceChildren(); };
+</script>
+</html>
