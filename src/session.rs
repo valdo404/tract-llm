@@ -1,10 +1,13 @@
 //! One sequence of tokens, and what the model remembers of it.
 
+use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, ensure};
 use tract_linalg::multithread::multithread_tract_scope;
 use tract_nnef::prelude::*;
+use tract_nnef::tract_core::plan::eval;
 use tract_transformers::ops::inplace_kv_cache::InPlaceKvSdpaState;
 
 use crate::Model;
@@ -67,6 +70,27 @@ impl Session {
         let scores = scores.cast_to::<f32>()?;
         let scores = scores.try_as_plain_ram()?.as_slice::<f32>()?;
         Ok(scores[scores.len() - self.model.vocabulary()..].to_vec())
+    }
+
+    /// Runs one group of tokens like `feed`, and tells how long each kind of operator took, the
+    /// longest first, with how many of them there are.
+    pub fn profile(&mut self, tokens: &[u32]) -> Result<Vec<(String, Duration, usize)>> {
+        ensure!(!tokens.is_empty(), "Nothing to run through the model");
+        let input = tvec!(self.model.input(tokens)?);
+        let mut times: HashMap<String, (Duration, usize)> = HashMap::new();
+        multithread_tract_scope(self.model.executor.clone(), || {
+            self.state.run_plan_with_eval(input, |turn, state, node, input| {
+                let start = Instant::now();
+                let output = eval(turn, state, node, input);
+                let time = times.entry(node.op.name().to_string()).or_default();
+                *time = (time.0 + start.elapsed(), time.1 + 1);
+                output
+            })
+        })?;
+        self.tokens.extend(tokens);
+        let mut times: Vec<_> = times.into_iter().map(|(op, (time, n))| (op, time, n)).collect();
+        times.sort_by_key(|t| std::cmp::Reverse(t.1));
+        Ok(times)
     }
 
     /// Copies what the caches hold of the tokens of `range`.

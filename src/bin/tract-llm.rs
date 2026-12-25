@@ -44,6 +44,9 @@ enum Action {
         write: usize,
         #[arg(long, default_value_t = 3)]
         runs: usize,
+        /// Tell where the time goes, operator by operator, instead.
+        #[arg(long)]
+        profile: bool,
     },
 }
 
@@ -151,6 +154,34 @@ fn bench(files: &Files, read: usize, write: usize, runs: usize) -> Result<()> {
     Ok(())
 }
 
+fn profile(files: &Files, read: usize, write: usize) -> Result<()> {
+    let engine = files.engine()?;
+    let mut session = tract_llm::Session::new(engine.model())?;
+    let prompt: Vec<u32> = (0..read as u32).map(|i| 1000 + 7 * i).collect();
+    session.profile(&prompt)?;
+    session.truncate(0);
+    let reading = session.profile(&prompt)?;
+    let mut writing: Vec<(String, std::time::Duration, usize)> = vec![];
+    for token in 0..write as u32 {
+        for (op, time, n) in session.profile(&[1000 + token])? {
+            match writing.iter_mut().find(|w| w.0 == op) {
+                Some(w) => (w.1, w.2) = (w.1 + time / write as u32, n),
+                None => writing.push((op, time / write as u32, n)),
+            }
+        }
+    }
+    writing.sort_by_key(|w| std::cmp::Reverse(w.1));
+    for (what, times) in [("reading", reading), ("writing one token", writing)] {
+        let total: f64 = times.iter().map(|t| t.1.as_secs_f64()).sum();
+        println!("{what}: {:.1} ms", total * 1e3);
+        for (op, time, n) in times.iter().take(16) {
+            let time = time.as_secs_f64();
+            println!("{:9.2} ms {:4.1} % {n:5} x {op}", time * 1e3, time / total * 100.);
+        }
+    }
+    Ok(())
+}
+
 fn serve(files: &Files, listen: &str) -> Result<()> {
     let engine = files.engine()?;
     let template = files.template(engine.model())?;
@@ -168,6 +199,7 @@ fn main() -> Result<()> {
     match Command::parse().action {
         Action::Chat { files, think } => chat(&files, think),
         Action::Serve { files, listen } => serve(&files, &listen),
-        Action::Bench { files, read, write, runs } => bench(&files, read, write, runs),
+        Action::Bench { files, read, write, profile: true, .. } => profile(&files, read, write),
+        Action::Bench { files, read, write, runs, .. } => bench(&files, read, write, runs),
     }
 }
