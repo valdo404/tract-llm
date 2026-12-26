@@ -1,0 +1,45 @@
+[package]
+name = "tract-llm"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.91"
+description = "Large language models inside a Rust application, on tract"
+license = "MIT"
+repository = "https://github.com/valdo404/tract-llm"
+publish = false
+
+[features]
+default = ["template", "json"]
+# The chat template that comes with a model, in Jinja.
+template = ["dep:minijinja", "dep:minijinja-contrib"]
+# Answers held to a JSON schema, a regular expression or a grammar.
+json = ["dep:llguidance", "dep:toktrie_hf_tokenizers"]
+# An HTTP server with the API of OpenAI and a page to chat, and the `tract-llm` command.
+server = ["template", "json", "dep:axum", "dep:tokio", "dep:tokio-stream", "dep:clap"]
+
+[dependencies]
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = { version = "1", features = ["preserve_order"] }
+# Without its regular expressions in C.
+tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
+tract-linalg = { git = "https://github.com/valdo404/tract", branch = "perf/apply-rope", features = ["multithread-mm"] }
+tract-nnef = { git = "https://github.com/valdo404/tract", branch = "perf/apply-rope" }
+tract-transformers = { git = "https://github.com/valdo404/tract", branch = "perf/apply-rope" }
+
+llguidance = { version = "1.11", default-features = false, features = ["lark", "referencing", "ahash"], optional = true }
+toktrie_hf_tokenizers = { version = "1.11", optional = true }
+minijinja = { version = "3", features = ["json", "preserve_order", "loop_controls", "serde"], optional = true }
+minijinja-contrib = { version = "3", features = ["pycompat"], optional = true }
+
+axum = { version = "0.8", optional = true }
+tokio = { version = "1", features = ["rt-multi-thread", "net", "sync", "macros"], optional = true }
+tokio-stream = { version = "0.1", optional = true }
+clap = { version = "4", features = ["derive"], optional = true }
+
+[[bin]]
+name = "tract-llm"
+required-features = ["server"]
+
+[profile.release]
+codegen-units = 16
