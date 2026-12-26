@@ -4,6 +4,7 @@ version = "0.1.0"
 edition = "2024"
 rust-version = "1.91"
 description = "Large language models inside a Rust application, on tract"
+license = "MIT"
 repository = "https://github.com/valdo404/tract-llm"
 publish = false
 

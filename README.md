@@ -72,3 +72,7 @@ The tests of `tests/model.rs` need a model, Qwen3 or another in ChatML, and are 
 `TRACT_LLM_MODEL=model.nnef.tgz TRACT_LLM_TOKENIZER=tokenizer.json cargo test --release`.
 
 The code is in Rust. The kernels of tract are in assembly, which needs a C compiler to build.
+
+## Licence
+
+MIT, see `LICENSE`. tract is under its own: MIT or Apache 2.0.
