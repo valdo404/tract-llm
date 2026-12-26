@@ -47,26 +47,32 @@ The server has no password: listen beyond `127.0.0.1` only on a network you trus
 ## How fast
 
 Qwen3-1.7B on 4 threads of a shared Xeon at 2.3 GHz (AVX-512, VNNI, AMX), one request, tokens per
-second. Median and (lowest to highest) of 10 runs of 320 tokens read and 32 written, in turn:
+second. Median and (lowest to highest) of 10 runs of 512 tokens read and 64 written, in turn:
 
-| | read | write, one by one |
+| weights in Q4_0 | read | write, one by one |
 |---|---|---|
-| llama.cpp, Q4_0 | 186 (184 to 191) | 18.4 (16.6 to 20.4) |
-| tract-llm, Q4_0 | 341 (269 to 420) | 28.9 (24.7 to 33.5) |
+| llama.cpp, as it comes | 183 (168 to 268) | 19.3 (17.7 to 31.2) |
+| llama.cpp, given huge pages (`-lm none`, `glibc.malloc.hugetlb=1`) | 184 (182 to 288) | 22.8 (21.8 to 23.0) |
+| tract-llm | 269 (245 to 375) | 25.1 (23.1 to 30.3) |
 
-The machine is shared, and slow or fast by the hour: the same llama.cpp had read 298 tokens per second
-and written 33.5 the day before. Only compare numbers of the same table.
+The machine is shared, and slow or fast by the hour. llama.cpp has read 298 tokens per second and
+written 33.5 on another day, and in one round of the day of this table it wrote faster than
+tract-llm. Only compare numbers of the same table.
 
-SGLang, in the same hour but not in turn, 512 tokens read and 64 written, best of a few runs:
+SGLang and vLLM, the same day but not in turn, best of 2 or 3 runs, one for 8 requests:
 
-| | read | write, one by one |
-|---|---|---|
-| SGLang, weights in 8 bits | 601 | 9.2 |
-| SGLang, weights in 16 bits | 708 | 5.5 |
-| tract-llm, Q4_0 | 376 | 29.5 |
+| | read | write | write, 8 requests at once |
+|---|---|---|---|
+| SGLang, weights in 8 bits | 601 | 9.2 | 62 |
+| SGLang, weights in 16 bits | 708 | 5.5 | 34 |
+| vLLM, weights in 8 bits | 608 | 18.5 | 47 |
+| vLLM, weights in 4 bits (AWQ) | 449 | 13.6 | 60 |
+| vLLM, weights in 16 bits | 964 | 6.9 | 74 |
+| tract-llm, weights in Q4_0 | 248 to 376 | 22.7 to 29.5 | one at a time |
 
-**SGLang reads a prompt almost twice as fast.** It writes three times slower, for its weights take
-more memory.
+**Both read a prompt about twice as fast or more, and serve several requests much faster**: tract-llm
+answers them one after the other. vLLM ran without its warm-up (`enable_jit_warmup=False`), which
+takes more memory than the 16 GB of this machine.
 
 Guessing, on answers of 76 to 220 tokens, twice each:
 
