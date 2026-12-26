@@ -16,6 +16,7 @@
 
 #[cfg(feature = "template")]
 pub mod chat;
+mod draft;
 pub mod engine;
 #[cfg(feature = "json")]
 pub mod grammar;

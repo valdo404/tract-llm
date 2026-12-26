@@ -25,6 +25,17 @@ enum Action {
         #[arg(long)]
         think: bool,
     },
+    /// Answer once, and tell how fast.
+    Ask {
+        #[command(flatten)]
+        files: Files,
+        prompt: String,
+        #[arg(long, default_value_t = 256)]
+        max_tokens: usize,
+        /// Tokens guessed ahead at most. 0 writes them one by one.
+        #[arg(long, default_value_t = 31)]
+        guesses: usize,
+    },
     /// Serve a page to chat and the API of OpenAI.
     Serve {
         #[command(flatten)]
@@ -128,6 +139,28 @@ fn chat(files: &Files, think: bool) -> Result<()> {
     }
 }
 
+fn ask(files: &Files, prompt: &str, max_tokens: usize, guesses: usize) -> Result<()> {
+    let engine = files.engine()?;
+    let template = files.template(engine.model())?;
+    let prompt = template.prompt(&[Message::new("user", prompt)], Some(false))?;
+    let request = Request { max_tokens, guesses, ..Request::new(prompt) };
+    let answer = engine.generate(&request, |text| {
+        print!("{text}");
+        ControlFlow::Continue(())
+    })?;
+    println!();
+    let (stats, written) = (&answer.stats, answer.tokens.len());
+    eprintln!(
+        "[{} tokens read, {:.0}/s; {written} written, {:.1}/s; {} guessed, {} right]",
+        stats.prompt,
+        stats.prompt as f64 / stats.reading.as_secs_f64(),
+        written as f64 / stats.writing.as_secs_f64(),
+        stats.guessed,
+        stats.right,
+    );
+    Ok(())
+}
+
 fn bench(files: &Files, read: usize, write: usize, runs: usize) -> Result<()> {
     let engine = files.engine()?;
     let model = engine.model();
@@ -198,6 +231,9 @@ fn serve(files: &Files, listen: &str) -> Result<()> {
 fn main() -> Result<()> {
     match Command::parse().action {
         Action::Chat { files, think } => chat(&files, think),
+        Action::Ask { files, prompt, max_tokens, guesses } => {
+            ask(&files, &prompt, max_tokens, guesses)
+        }
         Action::Serve { files, listen } => serve(&files, &listen),
         Action::Bench { files, read, write, profile: true, .. } => profile(&files, read, write),
         Action::Bench { files, read, write, runs, .. } => bench(&files, read, write, runs),

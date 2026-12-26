@@ -5,7 +5,7 @@ use std::ops::ControlFlow;
 use std::sync::{Arc, OnceLock};
 
 use serde_json::{Value, json};
-use tract_llm::{Answer, Engine, Finish, Grammar, Model, Options, Request};
+use tract_llm::{Answer, Engine, Finish, Grammar, Model, Options, Request, Sampling};
 
 fn model() -> Option<Arc<Model>> {
     static MODEL: OnceLock<Option<Arc<Model>>> = OnceLock::new();
@@ -115,4 +115,42 @@ fn answers_stop_when_told_to() {
     assert_eq!((answer.finish, answer.tokens.len()), (Finish::Cancelled, 1));
     let answer = ask(&engine, &prompt, 7, None);
     assert_eq!((answer.finish, answer.tokens.len()), (Finish::Length, 7));
+}
+
+/// Guessing changes the time an answer takes, and nothing else: neither the tokens, best or drawn,
+/// nor the form, nor what is kept for the next request.
+#[test]
+fn guesses_change_nothing_to_the_answers() {
+    let Some(model) = model() else { return };
+    let text = "The clock of the cathedral has seventy dials and thirty thousand parts. It was built \
+                between 1858 and 1860 by Auguste-Lucien Vérité, and shows the hour in sixteen \
+                places around the world, the tides in eight ports of France, and the eclipses.";
+    let prompt = turn("You repeat what you are given, word for word.", text);
+    let drawn = Sampling { temperature: 0.7, top_p: 0.9, seed: 7, ..Default::default() };
+    let names = json!({"type": "array", "items": {"enum": ["clock", "cathedral", "tides"]},
+                       "minItems": 6, "maxItems": 6});
+    for (sampling, grammar) in [
+        (Sampling::default(), None),
+        (drawn, None),
+        (Sampling::default(), Some(Grammar::JsonSchema(names))),
+    ] {
+        let answer = |guesses: usize, max_tokens: usize| {
+            let engine = Engine::new(model.clone());
+            let (sampling, grammar) = (sampling.clone(), grammar.clone());
+            let request =
+                Request { guesses, max_tokens, sampling, grammar, ..Request::new(prompt.clone()) };
+            let first = engine.generate(&request, |_| ControlFlow::Continue(())).unwrap();
+            // The keys and values of wrong guesses are gone.
+            let again = engine.generate(&request, |_| ControlFlow::Continue(())).unwrap();
+            assert_eq!(again.tokens, first.tokens);
+            first
+        };
+        for max_tokens in [100, 41] {
+            let (alone, guessed) = (answer(0, max_tokens), answer(31, max_tokens));
+            assert_eq!(guessed.tokens, alone.tokens);
+            assert_eq!((guessed.finish, alone.stats.guessed), (alone.finish, 0));
+            assert!(guessed.stats.right <= guessed.stats.guessed);
+            assert!(grammar.is_some() || guessed.stats.right > 10, "{:?}", guessed.stats);
+        }
+    }
 }
