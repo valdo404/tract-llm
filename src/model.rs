@@ -1,5 +1,6 @@
 //! A model ready to run, with its tokenizer.
 
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -10,6 +11,7 @@ use tract_nnef::internal::DimLike;
 use tract_nnef::prelude::*;
 use tract_nnef::tract_core::internal::TypedFact;
 use tract_nnef::tract_core::knobs::KnobScope;
+use tract_nnef::tract_core::ops::konst::Const;
 use tract_nnef::tract_core::transform::get_transform;
 use tract_transformers::WithTractTransformers;
 use tract_transformers::ops::inplace_kv_cache::InPlaceKvSdpa;
@@ -38,7 +40,10 @@ impl Default for Options {
 
 pub struct Model {
     pub tokenizer: Tokenizer,
+    /// From tokens to scores, or to what `head` takes.
     pub(crate) plan: Arc<TypedRunnableModel>,
+    /// The end of the model, which gives the scores of the tokens it is asked for only.
+    pub(crate) head: Option<Arc<TypedRunnableModel>>,
     pub(crate) executor: Executor,
     pub(crate) chunk: usize,
     /// The type the model computes its keys and values in, by attention. Past prompts are kept in
@@ -79,33 +84,22 @@ impl Model {
         options: &Options,
     ) -> Result<Arc<Model>> {
         ensure!(options.threads > 0 && options.chunk > 0);
-        let transform = get_transform("transformers_detect_all")?.context("No such transform")?;
-        model.declutter()?;
-        transform.transform(&mut model)?;
-        let halves = model.nodes().iter().flat_map(|n| &n.outputs);
-        let halves = halves.into_iter().any(|o| o.fact.datum_type == f16::datum_type());
-        if options.f32 && halves {
-            get_transform("f16_to_f32")?.context("No such transform")?.transform(&mut model)?;
-            model.declutter()?;
-        }
-        ensure!(
-            model.input_outlets()?.len() == 1,
-            "Only the tokens may be left to give to the model once its caches are found: {:?}",
-            model.input_outlets()?.iter().map(|i| &model.node(i.node).name).collect::<Vec<_>>()
-        );
-        let scope = KnobScope::for_prepare([(
-            "TRACT_Q40_INT8",
-            if options.int8 { "true" } else { "false" },
-        )])?;
-        let model = scope.enter(|| model.into_optimized())?;
-        let cache_types = cache_types(&model)?;
-        let token_type = model.input_fact(0)?.datum_type;
         let vocabulary = model
             .output_fact(0)?
             .shape
             .last()
             .and_then(|v| v.to_usize().ok())
             .context("The size of the vocabulary is not in the model")?;
+        let head = cut_head(&mut model)?;
+        let model = prepare(model, options)?;
+        ensure!(
+            model.input_outlets()?.len() == 1,
+            "Only the tokens may be left to give to the model once its caches are found: {:?}",
+            model.input_outlets()?.iter().map(|i| &model.node(i.node).name).collect::<Vec<_>>()
+        );
+        let cache_types = cache_types(&model)?;
+        let token_type = model.input_fact(0)?.datum_type;
+        let head = head.map(|head| prepare(head, options)?.into_runnable()).transpose()?;
         let executor = match options.threads {
             1 => Executor::SingleThread,
             n => Executor::multithread_with_name(n, "tract-llm"),
@@ -114,6 +108,7 @@ impl Model {
         Ok(Arc::new(Model {
             tokenizer,
             plan: model.into_runnable()?,
+            head,
             executor,
             chunk: options.chunk,
             cache_types,
@@ -157,6 +152,85 @@ impl Model {
         let tensor = Tensor::from_shape(&[1, tokens.len()], &tokens)?;
         Ok(tensor.cast_to_dt(self.token_type)?.into_owned().into_tvalue())
     }
+}
+
+fn prepare(mut model: TypedModel, options: &Options) -> Result<TypedModel> {
+    model.declutter()?;
+    get_transform("transformers_detect_all")?
+        .context("No such transform")?
+        .transform(&mut model)?;
+    let halves = model.nodes().iter().flat_map(|n| &n.outputs);
+    let halves = halves.into_iter().any(|o| o.fact.datum_type == f16::datum_type());
+    if options.f32 && halves {
+        get_transform("f16_to_f32")?.context("No such transform")?.transform(&mut model)?;
+        model.declutter()?;
+    }
+    let int8 = if options.int8 { "true" } else { "false" };
+    KnobScope::for_prepare([("TRACT_Q40_INT8", int8)])?.enter(|| model.into_optimized())
+}
+
+/// Models made to write token by token drop all but the last one before the scores, which are
+/// most of the work of their end. Takes what follows out of the model, to run it on the tokens
+/// whose scores are wanted. `None`, and nothing done, if the model is not made this way.
+fn cut_head(model: &mut TypedModel) -> Result<Option<TypedModel>> {
+    let output = model.output_outlets()?[0];
+    let mut after = vec![];
+    let mut at = output;
+    let hidden = loop {
+        let node = model.node(at.node);
+        let mut inputs = node.inputs.iter().filter(|i| !comes_from_weights(model, **i));
+        let (Some(input), None) = (inputs.next(), inputs.next()) else { return Ok(None) };
+        let (from, to) = (&model.outlet_fact(*input)?.shape, &model.outlet_fact(at)?.shape);
+        if from.rank() == 3 && to.rank() == 3 && to[1].is_one() && !from[1].is_one() {
+            if from[0] != to[0] || from[2] != to[2] {
+                return Ok(None);
+            }
+            break *input;
+        }
+        after.push(node.id);
+        at = *input;
+    };
+    let mut head = TypedModel { symbols: model.symbols.clone(), ..Default::default() };
+    let mut fact = model.outlet_fact(hidden)?.without_value();
+    fact.shape.set(1, model.symbols.sym("WANTED").to_dim());
+    let source = head.add_source("hidden", fact)?;
+    let mut known = HashMap::from([(at, source)]);
+    for id in after.into_iter().rev() {
+        let to = copy(model, &mut head, OutletId::new(id, 0), &mut known)?;
+        known.insert(OutletId::new(id, 0), to);
+    }
+    head.select_output_outlets(&[known[&output]])?;
+    // The others are the caches.
+    let mut outputs = model.output_outlets()?.to_vec();
+    outputs[0] = hidden;
+    model.select_output_outlets(&outputs)?;
+    Ok(Some(head))
+}
+
+fn comes_from_weights(model: &TypedModel, outlet: OutletId) -> bool {
+    let node = model.node(outlet.node);
+    node.op_is::<Const>()
+        || !node.inputs.is_empty() && node.inputs.iter().all(|i| comes_from_weights(model, *i))
+}
+
+/// Wires what gives `outlet` in another model, from what is already known there.
+fn copy(
+    from: &TypedModel,
+    to: &mut TypedModel,
+    outlet: OutletId,
+    known: &mut HashMap<OutletId, OutletId>,
+) -> Result<OutletId> {
+    if let Some(known) = known.get(&outlet) {
+        return Ok(*known);
+    }
+    let node = from.node(outlet.node);
+    let inputs =
+        node.inputs.iter().map(|i| copy(from, to, *i, known)).collect::<Result<TVec<_>>>()?;
+    let wires = to.wire_node(&node.name, node.op.clone(), &inputs)?;
+    for (slot, wire) in wires.iter().enumerate() {
+        known.insert(OutletId::new(node.id, slot), *wire);
+    }
+    Ok(known[&outlet])
 }
 
 fn nnef() -> tract_nnef::framework::Nnef {

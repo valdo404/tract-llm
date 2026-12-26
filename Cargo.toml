@@ -23,9 +23,9 @@ serde = { version = "1", features = ["derive"] }
 serde_json = { version = "1", features = ["preserve_order"] }
 # Without its regular expressions in C.
 tokenizers = { version = "0.23", default-features = false, features = ["fancy-regex"] }
-tract-linalg = { git = "https://github.com/valdo404/tract", branch = "perf/apply-rope", features = ["multithread-mm"] }
-tract-nnef = { git = "https://github.com/valdo404/tract", branch = "perf/apply-rope" }
-tract-transformers = { git = "https://github.com/valdo404/tract", branch = "perf/apply-rope" }
+tract-linalg = { git = "https://github.com/valdo404/tract", branch = "perf/few-columns", features = ["multithread-mm"] }
+tract-nnef = { git = "https://github.com/valdo404/tract", branch = "perf/few-columns" }
+tract-transformers = { git = "https://github.com/valdo404/tract", branch = "perf/few-columns" }
 
 llguidance = { version = "1.11", default-features = false, features = ["lark", "referencing", "ahash"], optional = true }
 toktrie_hf_tokenizers = { version = "1.11", optional = true }

@@ -151,6 +151,7 @@ fn asked(server: &Server, body: ChatRequest) -> Result<Request, Refusal> {
         },
         max_tokens: body.max_completion_tokens.or(body.max_tokens).unwrap_or(1024),
         grammar,
+        ..Request::new(String::new())
     })
 }
 

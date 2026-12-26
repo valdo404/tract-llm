@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow, ensure};
 
+use crate::draft::{Guess, Lookup};
 use crate::prefix::PrefixCache;
 use crate::sampler::Sampler;
 use crate::session::common;
@@ -17,6 +18,9 @@ pub struct Request {
     pub prompt: String,
     pub sampling: Sampling,
     pub max_tokens: usize,
+    /// Tokens guessed ahead at most, for the model to check them at once: the answer is the same,
+    /// sooner when it takes up the prompt or repeats itself. 0 writes the tokens one by one.
+    pub guesses: usize,
     #[cfg(feature = "json")]
     pub grammar: Option<crate::Grammar>,
 }
@@ -27,6 +31,7 @@ impl Request {
             prompt: prompt.into(),
             sampling: Sampling::default(),
             max_tokens: 1024,
+            guesses: 31,
             #[cfg(feature = "json")]
             grammar: None,
         }
@@ -50,6 +55,10 @@ pub struct Stats {
     pub prompt: usize,
     /// Those of them that did not have to go through the model again.
     pub reused: usize,
+    /// Tokens guessed while writing.
+    pub guessed: usize,
+    /// Those of them that were right.
+    pub right: usize,
     /// From the request to the scores of the first token.
     pub reading: Duration,
     /// From there to the end.
@@ -142,17 +151,22 @@ impl Engine {
             finish: Finish::Length,
             stats: Stats { prompt: prompt.len(), reused, ..Default::default() },
         };
-        let mut seen = prompt.to_vec();
-        let mut scores = session.feed(&prompt[reused..])?;
+        let guesses = if self.model.head.is_some() { request.guesses } else { 0 };
+        let mut lookup = Lookup::new(prompt);
+        // The scores of what comes after the known tokens, then after each guess. The first `right`
+        // guesses are known to be so.
+        let mut scores = session.feed_and_score(&prompt[reused..], 1)?;
+        let (mut guess, mut right) = (Guess::default(), 0);
+        let mut known = session.tokens().len();
         answer.stats.reading = start.elapsed();
         let writing = Instant::now();
         'answer: while answer.tokens.len() < request.max_tokens {
             #[cfg(feature = "json")]
             if let Some(guide) = &mut guide {
-                guide.mask(&mut scores)?;
+                guide.mask(&mut scores[right])?;
             }
             let token = sampler
-                .sample(&mut scores, &seen)
+                .sample(&mut scores[right], lookup.tokens())
                 .ok_or_else(|| anyhow!("The model gave no token a score"))?;
             if self.model.end_tokens().contains(&token) {
                 answer.finish = Finish::Stop;
@@ -182,11 +196,29 @@ impl Engine {
                 answer.finish = Finish::Stop;
                 break;
             }
-            if answer.tokens.len() < request.max_tokens {
-                scores = session.feed(&next)?;
-                seen.extend(next);
+            lookup.extend(&next);
+            let taken = common(&next, &guess.tokens[right..]);
+            right += taken;
+            if taken == next.len() {
+                continue;
+            }
+            let left = request.max_tokens - answer.tokens.len();
+            if left > 0 {
+                // Wrong from there on, or past the guesses.
+                session.truncate(known + right);
+                answer.stats.right += right;
+                lookup.learn(&guess, right);
+                next.drain(..taken);
+                guess = lookup.guess(guesses.min(left - 1));
+                right = 0;
+                answer.stats.guessed += guess.tokens.len();
+                next.extend(&guess.tokens);
+                scores = session.feed_and_score(&next, guess.tokens.len() + 1)?;
+                known = session.tokens().len() - guess.tokens.len();
             }
         }
+        session.truncate(known + right);
+        answer.stats.right += right;
         answer.stats.writing = writing.elapsed();
         Ok(answer)
     }

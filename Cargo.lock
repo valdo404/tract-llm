@@ -1871,7 +1871,7 @@ checksum = "35ce68ad442924d0ecb5b35745e9f6c4acff2825ebb76cfccafacef9eed5315f"
 [[package]]
 name = "tract-core"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Ffew-columns#5df93b178aa9d5cdaeaa5d3eff11625d30e1b2af"
 dependencies = [
  "anyhow",
  "anymap3",
@@ -1900,7 +1900,7 @@ dependencies = [
 [[package]]
 name = "tract-data"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Ffew-columns#5df93b178aa9d5cdaeaa5d3eff11625d30e1b2af"
 dependencies = [
  "anyhow",
  "downcast-rs",
@@ -1910,6 +1910,7 @@ dependencies = [
  "inventory",
  "itertools 0.15.0",
  "lazy_static",
+ "libc",
  "libm",
  "log",
  "maplit",
@@ -1926,7 +1927,7 @@ dependencies = [
 [[package]]
 name = "tract-linalg"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Ffew-columns#5df93b178aa9d5cdaeaa5d3eff11625d30e1b2af"
 dependencies = [
  "byteorder",
  "cc",
@@ -1971,7 +1972,7 @@ dependencies = [
 [[package]]
 name = "tract-nnef"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Ffew-columns#5df93b178aa9d5cdaeaa5d3eff11625d30e1b2af"
 dependencies = [
  "byteorder",
  "erased-serde",
@@ -1990,7 +1991,7 @@ dependencies = [
 [[package]]
 name = "tract-transformers"
 version = "0.23.13-pre"
-source = "git+https://github.com/valdo404/tract?branch=perf%2Fapply-rope#381bf0e2735fa0939ded090acb349cbe1803df95"
+source = "git+https://github.com/valdo404/tract?branch=perf%2Ffew-columns#5df93b178aa9d5cdaeaa5d3eff11625d30e1b2af"
 dependencies = [
  "float-ord",
  "rayon",

@@ -28,7 +28,8 @@ const CHATML: &str = "\
 {%- for message in messages -%}
 {{ '<|im_start|>' + message.role + '\\n' + message.content + '<|im_end|>\\n' }}
 {%- endfor -%}
-{%- if add_generation_prompt -%}{{ '<|im_start|>assistant\\n' }}{%- endif -%}";
+{%- if add_generation_prompt -%}{{ '<|im_start|>assistant\\n' }}{%- endif -%}
+{%- if may_think and enable_thinking is false -%}{{ '<think>\\n\\n</think>\\n\\n' }}{%- endif -%}";
 
 pub struct ChatTemplate {
     environment: Environment<'static>,
@@ -56,7 +57,10 @@ impl ChatTemplate {
             .tokenizer
             .token_to_id("<|im_start|>")
             .context("This model needs its own chat template: give its tokenizer_config.json")?;
-        ChatTemplate::new(CHATML)
+        let mut template = ChatTemplate::new(CHATML)?;
+        let may_think = model.tokenizer.token_to_id("<think>").is_some();
+        template.variables.insert("may_think".into(), may_think.into());
+        Ok(template)
     }
 
     pub fn new(source: &str) -> Result<ChatTemplate> {
@@ -99,6 +103,13 @@ mod tests {
             "<|im_start|>system\nBe brief.<|im_end|>\n<|im_start|>user\nHi {{x}}<|im_end|>\n\
              <|im_start|>assistant\n"
         );
+        let mut template = ChatTemplate::new(CHATML).unwrap();
+        assert_eq!(template.prompt(&messages, Some(false)).unwrap(), prompt);
+        // A model that reasons goes straight to its answer after an empty reasoning.
+        template.variables.insert("may_think".into(), true.into());
+        assert_eq!(template.prompt(&messages, Some(true)).unwrap(), prompt);
+        let direct = template.prompt(&messages, Some(false)).unwrap();
+        assert_eq!(direct, prompt + "<think>\n\n</think>\n\n");
     }
 
     #[test]
